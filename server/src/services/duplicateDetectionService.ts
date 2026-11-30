@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma.js';
+import type { ComplaintCategory } from '../types/domain.js';
 
 export interface DuplicateMatch {
   complaintId: string;
@@ -60,7 +61,7 @@ export function haversineDistanceKm(
  * Never silently merges complaints — surfaces candidates for citizen linking or admin review.
  */
 export async function findDuplicateCandidates(input: {
-  category: string;
+  category: ComplaintCategory;
   city: string;
   locality: string;
   description: string;
