@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run', '.serveo.net', '.serveousercontent.com', '.loca.lt', 'localhost'],
     proxy: {
       '/api': {
         target: 'http://localhost:4000',
