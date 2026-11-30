@@ -1,0 +1,185 @@
+// Active Prisma Schema (SQLite local demo configuration)
+// For production PostgreSQL, see prisma/schema.postgresql.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  passwordHash  String
+  role          String   @default("CITIZEN") // CITIZEN | ADMIN | DEPARTMENT_OFFICER
+  phone         String?
+  city          String?
+  preferredLang String   @default("en")
+  isGuest       Boolean  @default(false)
+  departmentId  String?
+  department    Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  complaints     Complaint[]
+  adminNotes     AdminNote[]
+  auditLogs      AuditLog[]
+  timelineEvents ComplaintTimeline[]
+
+  @@index([role])
+  @@index([departmentId])
+}
+
+model Department {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String   @unique
+  description  String
+  slaHours     Int      @default(48)
+  contactEmail String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  officers   User[]
+  complaints Complaint[]
+}
+
+model Complaint {
+  id                  String   @id @default(cuid())
+  complaintCode       String   @unique
+  citizenId           String
+  citizen             User     @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+  title               String
+  description         String
+  originalTranscript  String
+  language            String   @default("en")
+  category            String   // ROADS | WATER | ELECTRICITY | SANITATION | DRAINAGE | PUBLIC_SAFETY | STREET_LIGHTING | TRAFFIC | ENVIRONMENT | OTHER
+  subcategory         String   @default("General")
+  departmentId        String?
+  department          Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  suggestedDepartment String
+  priority            String   @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
+  priorityReason      String
+  severity            Int      @default(3)
+  sentiment           String   @default("CONCERNED")
+  issueDuration       String?
+  suggestedAction     String?
+  missingInformation  String   @default("[]")
+  aiConfidence        Float    @default(0.85)
+  aiSource            String   @default("LOCAL_DEMO_ENGINE")
+  aiAnalysisJson      String   @default("{}")
+  address             String
+  city                String
+  locality            String
+  landmark            String?
+  latitude            Float?
+  longitude           Float?
+  status              String   @default("SUBMITTED") // SUBMITTED | UNDER_REVIEW | ASSIGNED | IN_PROGRESS | RESOLVED | REJECTED
+  submissionMode      String   @default("DEMO_SYSTEM")
+  isDemoData          Boolean  @default(false)
+  resolutionSummary   String?
+  linkedParentId      String?
+  linkedParent        Complaint?  @relation("LinkedComplaints", fields: [linkedParentId], references: [id], onDelete: SetNull)
+  linkedChildren      Complaint[] @relation("LinkedComplaints")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  attachments      ComplaintAttachment[]
+  timeline         ComplaintTimeline[]
+  adminNotes       AdminNote[]
+  duplicateMatches DuplicateCandidate[] @relation("SourceComplaint")
+  matchedBy        DuplicateCandidate[] @relation("CandidateComplaint")
+  auditLogs        AuditLog[]
+
+  @@index([citizenId])
+  @@index([category])
+  @@index([priority])
+  @@index([status])
+  @@index([departmentId])
+  @@index([city, locality])
+  @@index([createdAt])
+}
+
+model ComplaintAttachment {
+  id           String    @id @default(cuid())
+  complaintId  String
+  complaint    Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  filename     String
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  url          String
+  createdAt    DateTime  @default(now())
+
+  @@index([complaintId])
+}
+
+model ComplaintTimeline {
+  id          String    @id @default(cuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  status      String
+  title       String
+  message     String
+  actorId     String?
+  actor       User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName   String
+  actorRole   String
+  isPublic    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@index([complaintId, createdAt])
+}
+
+model AdminNote {
+  id          String    @id @default(cuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  note        String
+  isInternal  Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@index([complaintId])
+}
+
+model DuplicateCandidate {
+  id                   String    @id @default(cuid())
+  sourceComplaintId    String
+  sourceComplaint      Complaint @relation("SourceComplaint", fields: [sourceComplaintId], references: [id], onDelete: Cascade)
+  candidateComplaintId String
+  candidateComplaint   Complaint @relation("CandidateComplaint", fields: [candidateComplaintId], references: [id], onDelete: Cascade)
+  similarityScore      Float
+  distanceKm           Float?
+  reason               String
+  status               String    @default("DETECTED")
+  createdAt            DateTime  @default(now())
+
+  @@unique([sourceComplaintId, candidateComplaintId])
+  @@index([sourceComplaintId])
+}
+
+model AuditLog {
+  id          String     @id @default(cuid())
+  complaintId String?
+  complaint   Complaint? @relation(fields: [complaintId], references: [id], onDelete: SetNull)
+  actorId     String
+  actor       User       @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  action      String
+  entityType  String
+  entityId    String
+  previousVal String?
+  newVal      String?
+  metadata    String?
+  createdAt   DateTime   @default(now())
+
+  @@index([complaintId])
+  @@index([actorId])
+  @@index([createdAt])
+}
