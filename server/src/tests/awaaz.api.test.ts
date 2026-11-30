@@ -116,9 +116,15 @@ describe('AWAAZ Backend Integration & AI/Speech Tests', () => {
       expect(ids).toEqual(['browser', 'mock', 'wispr']);
     });
 
-    it('returns mock transcript fallback and 501 for unconfigured Wispr Flow scaffold', async () => {
+    it('requires auth for /api/speech/transcribe and handles mock + 501 wispr scaffold', async () => {
+      const unauthRes = await request(app)
+        .post('/api/speech/transcribe')
+        .send({ provider: 'mock', language: 'mr-IN' });
+      expect(unauthRes.status).toBe(401);
+
       const mockRes = await request(app)
         .post('/api/speech/transcribe')
+        .set('Authorization', `Bearer ${citizenToken}`)
         .send({ provider: 'mock', language: 'mr-IN' });
       expect(mockRes.status).toBe(200);
       expect(mockRes.body.isDemoFallback).toBe(true);
@@ -126,55 +132,99 @@ describe('AWAAZ Backend Integration & AI/Speech Tests', () => {
 
       const wisprRes = await request(app)
         .post('/api/speech/transcribe')
+        .set('Authorization', `Bearer ${citizenToken}`)
         .send({ provider: 'wispr', language: 'en-IN' });
       expect(wisprRes.status).toBe(501);
     });
   });
 
-  describe('Complaint Creation, RBAC, Admin Assignment & Timeline Sync', () => {
-    it('validates complaint payload and creates a persisted complaint with unique ID', async () => {
+  describe('Complaint Creation, Duplicate Guard, RBAC, Admin Assignment & Timeline Sync', () => {
+    it('returns 400 on malformed multipart payload JSON and 409 on rapid duplicate submit', async () => {
+      const malformedRes = await request(app)
+        .post('/api/complaints')
+        .set('Authorization', `Bearer ${citizenToken}`)
+        .field('payload', '{invalid-json');
+      expect(malformedRes.status).toBe(400);
+
       const badRes = await request(app)
         .post('/api/complaints')
         .set('Authorization', `Bearer ${citizenToken}`)
         .send({ title: 'Bad' });
       expect(badRes.status).toBe(400);
 
+      const payload = {
+        title: 'Automated test: Garbage pile outside Kothrud Gate',
+        description: 'Garbage has accumulated outside our society for five days without pickup.',
+        originalTranscript:
+          'There has been garbage accumulating outside our society for five days.',
+        language: 'en',
+        category: 'SANITATION',
+        subcategory: 'Garbage collection',
+        suggestedDepartment: 'Municipal Sanitation Department',
+        priority: 'HIGH',
+        priorityReason: '5-day accumulation in residential zone.',
+        severity: 4,
+        sentiment: 'FRUSTRATED',
+        issueDuration: '5 days',
+        missingInformation: [],
+        aiConfidence: 0.9,
+        aiSource: 'LOCAL_DEMO_ENGINE',
+        address: 'Paud Road Test Society',
+        city: 'Pune',
+        locality: 'Kothrud',
+      };
+
       const res = await request(app)
         .post('/api/complaints')
         .set('Authorization', `Bearer ${citizenToken}`)
-        .send({
-          title: 'Automated test: Garbage pile outside Kothrud Gate',
-          description: 'Garbage has accumulated outside our society for five days without pickup.',
-          originalTranscript:
-            'There has been garbage accumulating outside our society for five days.',
-          language: 'en',
-          category: 'SANITATION',
-          subcategory: 'Garbage collection',
-          suggestedDepartment: 'Municipal Sanitation Department',
-          priority: 'HIGH',
-          priorityReason: '5-day accumulation in residential zone.',
-          severity: 4,
-          sentiment: 'FRUSTRATED',
-          issueDuration: '5 days',
-          missingInformation: [],
-          aiConfidence: 0.9,
-          aiSource: 'LOCAL_DEMO_ENGINE',
-          address: 'Paud Road Test Society',
-          city: 'Pune',
-          locality: 'Kothrud',
-        });
+        .send(payload);
 
       expect(res.status).toBe(201);
       expect(res.body.complaint.complaintCode).toMatch(/^AWZ-\d{4}-\d{6}$/);
       expect(res.body.notice).toContain('Not an official government submission');
       createdComplaintCode = res.body.complaint.complaintCode;
+
+      // Rapid duplicate submission guard
+      const dupRes = await request(app)
+        .post('/api/complaints')
+        .set('Authorization', `Bearer ${citizenToken}`)
+        .send(payload);
+      expect(dupRes.status).toBe(409);
     });
 
-    it('blocks citizen from accessing /api/admin endpoints (RBAC 403)', async () => {
+    it('allows citizen to edit open complaint and masks email on other citizens seeded demo records', async () => {
+      const editRes = await request(app)
+        .patch(`/api/complaints/${createdComplaintCode}`)
+        .set('Authorization', `Bearer ${citizenToken}`)
+        .send({ landmark: 'Near Test Metro Gate' });
+      expect(editRes.status).toBe(200);
+      expect(editRes.body.complaint.landmark).toBe('Near Test Metro Gate');
+
+      // Seeded complaint owned by priya@awaaz.demo viewed by citizen@awaaz.demo
+      const seededOther = await request(app)
+        .get('/api/complaints/AWZ-2026-000107')
+        .set('Authorization', `Bearer ${citizenToken}`);
+      expect(seededOther.status).toBe(200);
+      expect(seededOther.body.complaint.citizen.email).toBe('demo-citizen@awaaz.demo');
+    });
+
+    it('blocks citizen from accessing /api/admin endpoints (RBAC 403) and scopes department officer', async () => {
       const res = await request(app)
         .get('/api/admin/dashboard')
         .set('Authorization', `Bearer ${citizenToken}`);
       expect(res.status).toBe(403);
+
+      const officerLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'officer@awaaz.demo', password: 'Officer@123' });
+      expect(officerLogin.status).toBe(200);
+
+      // Officer belongs to Sanitation; attempting to update a Water complaint (AWZ-2026-000107) must be 403
+      const crossDeptRes = await request(app)
+        .patch('/api/admin/complaints/AWZ-2026-000107/status')
+        .set('Authorization', `Bearer ${officerLogin.body.token}`)
+        .send({ status: 'IN_PROGRESS', comment: 'Trying cross-dept update' });
+      expect(crossDeptRes.status).toBe(403);
     });
 
     it('allows admin to assign department, update status, and citizen sees updated timeline', async () => {
@@ -223,8 +273,11 @@ describe('AWAAZ Backend Integration & AI/Speech Tests', () => {
       );
       expect(messages).toContain('Sanitation truck dispatched to Kothrud Gate.');
 
-      // Cleanup test-created complaint so demo DB stays clean
-      await prisma.complaint.delete({ where: { complaintCode: createdComplaintCode } });
+      // Cleanup test-created complaint and its audit logs so demo DB stays clean
+      const deleted = await prisma.complaint.delete({
+        where: { complaintCode: createdComplaintCode },
+      });
+      await prisma.auditLog.deleteMany({ where: { entityId: deleted.id } });
     });
   });
 });

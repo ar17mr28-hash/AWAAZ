@@ -5,6 +5,14 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.argv.includes('--if-empty')) {
+    const existingDepartments = await prisma.department.count();
+    if (existingDepartments > 0) {
+      console.log('Database already initialized; skipping seed (--if-empty).');
+      return;
+    }
+  }
+
   console.log('Seeding AWAAZ demonstration database...');
 
   // Clean existing demo data in dependency order

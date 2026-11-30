@@ -22,14 +22,25 @@ Many citizens struggle to submit civic complaints because:
 
 ## Solution
 
-AWAAZ guides citizens through a mobile-first, 7-step flow:
+AWAAZ guides citizens through a single-page conversational reporting flow:
 1. Select reporting language (`English`, `Hindi`, or `Marathi`).
-2. Speak via microphone (or type manually / use demo samples).
-3. Attach location via explicit browser geolocation permission or manual address.
+2. Speak via microphone (or type manually / try an example).
+3. Add location via explicit browser geolocation permission or manual address.
 4. Attach optional photo evidence (JPEG/PNG/WEBP up to 5 MB).
-5. Analyze complaint with AI (or deterministic local demo fallback) to extract category, department, duration, priority reason, and missing info.
-6. Check for nearby similar issues (Smart Duplicate Detection without silent merging) and edit every field.
-7. Submit to the AWAAZ Demo System and track every status change on a live timeline.
+5. Click **Prepare Summary** to extract category, department, duration, urgency reason, and missing location details.
+6. Review inline ("Please check the details."), optionally link nearby similar issues, edit any field, and send to the AWAAZ Demo System.
+7. Receive a reference ID (`AWZ-YYYY-XXXXXX`) and track updates on a live timeline.
+
+---
+
+## Architecture & Documentation
+
+- **System Architecture:** React + Vite SPA (`client/`) ↔ Express + TypeScript REST API (`server/`) ↔ Prisma ORM (`PostgreSQL` via Docker/production or `SQLite` for zero-config local dev).
+- Detailed docs:
+  - [Architecture Overview](docs/ARCHITECTURE.md)
+  - [REST API Reference](docs/API.md)
+  - [AI & Priority Intelligence Design](docs/AI_DESIGN.md)
+  - [Hackathon Demo Script](docs/DEMO_SCRIPT.md)
 
 ---
 
@@ -56,7 +67,30 @@ AWAAZ guides citizens through a mobile-first, 7-step flow:
 
 ---
 
-## Installation & Setup
+## Prerequisites
+
+- **For Docker launch:** Docker Desktop / Docker Engine with `docker compose` v2+
+- **For local Node.js development:** Node.js 20+ (tested on v26.13.0) and npm 10+
+
+---
+
+## One-Command Startup (Docker Compose)
+
+```bash
+docker compose up --build
+```
+- **AWAAZ Web App:** `http://localhost:3000`
+- **AWAAZ API Health:** `http://localhost:4000/api/health`
+- **Database:** PostgreSQL 16 (automatically schema-pushed and idempotently seeded on first boot)
+
+To stop containers cleanly:
+```bash
+docker compose down
+```
+
+---
+
+## Manual Local Installation & Setup
 
 ### 1. Install Dependencies
 ```bash

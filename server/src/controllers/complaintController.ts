@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { AppError } from '../middleware/errorHandler.js';
 import {
   analyzeComplaintWithProvider,
   getAIProviderStatus,
@@ -63,8 +64,14 @@ export async function createComplaintHandler(
 ) {
   try {
     // Support both JSON and multipart/form-data (payload field or flat fields)
-    const rawBody =
-      typeof req.body?.payload === 'string' ? JSON.parse(req.body.payload) : req.body;
+    let rawBody: unknown = req.body;
+    if (typeof req.body?.payload === 'string') {
+      try {
+        rawBody = JSON.parse(req.body.payload);
+      } catch {
+        throw new AppError(400, 'Invalid JSON payload in complaint submission');
+      }
+    }
     const input = createComplaintSchema.parse(rawBody);
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
 

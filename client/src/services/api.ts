@@ -31,6 +31,10 @@ async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('You appear to be offline. Please check your internet connection and try again.');
+  }
+
   const token = getStoredToken();
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -40,16 +44,41 @@ async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), 15000);
 
-  const data = await response.json().catch(() => ({}));
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+      signal: options.signal ?? controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('The request timed out. Please try again.');
+    }
+    throw new Error('Could not reach the AWAAZ server. Please check your connection and try again.');
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+  }
+
+  let data: unknown = null;
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error('Received an invalid response from the server. Please try again.');
+    }
+  } else if (!response.ok) {
+    throw new Error(`Server error (${response.status}). Please try again shortly.`);
+  }
+
   if (!response.ok) {
-    const message =
-      (data as { error?: string }).error || `Request failed (${response.status})`;
+    const payload = (data && typeof data === 'object' ? data : {}) as { error?: string };
+    const message = payload.error || `Request failed (${response.status})`;
     throw new Error(message);
   }
   return data as T;

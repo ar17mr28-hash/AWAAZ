@@ -1,19 +1,49 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Building2, FileImage, Link2, MapPin, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Building2, FileImage, Link2, MapPin, MessageSquare, Pencil } from 'lucide-react';
 import { ComplaintTimelineView } from '../components/ComplaintTimelineView';
 import { PriorityBadge } from '../components/PriorityBadge';
 import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../contexts/AuthContext';
 import { complaintsApi } from '../services/api';
 import { CATEGORY_LABELS, formatDateTime } from '../utils/format';
 
 export function ComplaintDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editLandmark, setEditLandmark] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['complaint-detail', id],
     queryFn: () => complaintsApi.getById(id!),
     enabled: Boolean(id),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      complaintsApi.update(id!, {
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        address: editAddress.trim(),
+        landmark: editLandmark.trim() || null,
+      }),
+    onSuccess: async () => {
+      setEditing(false);
+      setEditError(null);
+      await queryClient.invalidateQueries({ queryKey: ['complaint-detail', id] });
+      await queryClient.invalidateQueries({ queryKey: ['citizen-complaints'] });
+    },
+    onError: (err) => {
+      setEditError(err instanceof Error ? err.message : 'Unable to save changes');
+    },
   });
 
   if (isLoading) {
@@ -73,10 +103,80 @@ export function ComplaintDetailPage() {
           </div>
         </div>
 
-        <h1 className="mt-3 text-xl font-extrabold text-[#101B35] sm:text-2xl">
-          {c.title}
-        </h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="mt-3 text-xl font-extrabold text-[#101B35] sm:text-2xl">
+            {c.title}
+          </h1>
+          {user?.id === c.citizenId && !['RESOLVED', 'REJECTED'].includes(c.status) && !editing && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditTitle(c.title);
+                setEditDescription(c.description);
+                setEditAddress(c.address);
+                setEditLandmark(c.landmark ?? '');
+                setEditError(null);
+                setEditing(true);
+              }}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#101B35] hover:bg-slate-50"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit Details
+            </button>
+          )}
+        </div>
         <p className="mt-2 text-sm leading-relaxed text-slate-700">{c.description}</p>
+
+        {editing && (
+          <div className="mt-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+            <h2 className="text-sm font-bold text-[#101B35]">Update Complaint Details</h2>
+            <input
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              placeholder="Title"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            />
+            <textarea
+              rows={3}
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              placeholder="Description"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                placeholder="Street Address"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+              <input
+                value={editLandmark}
+                onChange={(e) => setEditLandmark(e.target.value)}
+                placeholder="Landmark (optional)"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            {editError && <p className="text-xs font-medium text-red-700">{editError}</p>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={updateMutation.isPending}
+                onClick={() => updateMutation.mutate()}
+                className="rounded-xl bg-[#315EFB] px-4 py-2 text-xs font-bold text-white hover:bg-[#254EE0] disabled:opacity-60"
+              >
+                {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Preserved Original Multilingual Transcript */}
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">

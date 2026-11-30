@@ -3,9 +3,18 @@ import { AppError } from '../middleware/errorHandler.js';
 import { getRecurringIssueClusters } from './clusteringService.js';
 import type { ComplaintStatus } from '../types/domain.js';
 
-export async function getAdminDashboardData() {
+export async function getAdminDashboardData(scope?: {
+  role: string;
+  departmentId?: string | null;
+}) {
+  const deptWhere =
+    scope?.role === 'DEPARTMENT_OFFICER' && scope.departmentId
+      ? { departmentId: scope.departmentId }
+      : {};
+
   const [complaints, departments, clusters, recentAudit] = await Promise.all([
     prisma.complaint.findMany({
+      where: deptWhere,
       include: {
         department: { select: { id: true, name: true, code: true } },
         citizen: { select: { id: true, name: true } },
@@ -48,21 +57,28 @@ export async function getAdminDashboardData() {
   };
 }
 
-export async function listAdminComplaints(filters: {
-  search?: string;
-  category?: string;
-  priority?: string;
-  status?: string;
-  departmentId?: string;
-  locality?: string;
-  page: number;
-  limit: number;
-}) {
+export async function listAdminComplaints(
+  filters: {
+    search?: string;
+    category?: string;
+    priority?: string;
+    status?: string;
+    departmentId?: string;
+    locality?: string;
+    page: number;
+    limit: number;
+  },
+  scope?: { role: string; departmentId?: string | null }
+) {
   const where: Record<string, unknown> = {};
   if (filters.category) where.category = filters.category;
   if (filters.priority) where.priority = filters.priority;
   if (filters.status) where.status = filters.status;
-  if (filters.departmentId) where.departmentId = filters.departmentId;
+  if (scope?.role === 'DEPARTMENT_OFFICER' && scope.departmentId) {
+    where.departmentId = scope.departmentId;
+  } else if (filters.departmentId) {
+    where.departmentId = filters.departmentId;
+  }
   if (filters.locality) where.locality = { contains: filters.locality };
 
   if (filters.search) {
@@ -102,7 +118,7 @@ export async function listAdminComplaints(filters: {
 
 export async function updateComplaintStatus(
   idOrCode: string,
-  actor: { id: string; name: string; role: string },
+  actor: { id: string; name: string; role: string; departmentId?: string | null },
   input: {
     status: ComplaintStatus;
     comment: string;
@@ -115,6 +131,13 @@ export async function updateComplaintStatus(
 
   if (!existing) {
     throw new AppError(404, 'Complaint not found');
+  }
+  if (
+    actor.role === 'DEPARTMENT_OFFICER' &&
+    actor.departmentId &&
+    existing.departmentId !== actor.departmentId
+  ) {
+    throw new AppError(403, 'You can only update complaints assigned to your department');
   }
 
   const updated = await prisma.complaint.update({

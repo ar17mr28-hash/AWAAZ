@@ -168,37 +168,35 @@ export function PortalLayout({ mode }: { mode: 'citizen' | 'admin' }) {
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open navigation"
-              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
+              className="shrink-0 rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-sm font-semibold text-[#101B35]">
-              {mode === 'admin'
-                ? 'Civic Administrator Workspace'
-                : 'Citizen Grievance Workspace'}
+            <span className="truncate text-sm font-semibold text-[#101B35]">
+              {mode === 'admin' ? 'Admin Console' : 'Citizen Portal'}
             </span>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             {mode === 'citizen' && (
               <Link
                 to="/report"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#315EFB] px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#254EE0]"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#315EFB] px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#254EE0]"
               >
                 <PlusCircle className="h-3.5 w-3.5" />
-                Report Problem
+                <span>Report</span>
               </Link>
             )}
             <Link
               to="/"
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              className="whitespace-nowrap rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
-              Public Home
+              Home
             </Link>
           </div>
         </header>

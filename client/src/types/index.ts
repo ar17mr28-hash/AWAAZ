@@ -60,6 +60,20 @@ export interface StructuredComplaintAnalysis {
   category: ComplaintCategory;
   subcategory: string;
   description: string;
+  location?: {
+    city: string | null;
+    locality: string | null;
+    landmark: string | null;
+  };
+  urgency?: ComplaintPriority;
+  supporting_details?: {
+    issue_duration: string | null;
+    affected_people_count: number | null;
+    suggested_department: string;
+    suggested_action: string;
+    priority_reason: string;
+  };
+  missing_information?: string[];
   department: string;
   priority: ComplaintPriority;
   priorityReason: string;

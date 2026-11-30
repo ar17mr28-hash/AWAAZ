@@ -21,8 +21,8 @@ const CATEGORY_RULES: CategoryRule[] = [
     subcategory: 'Garbage collection & waste disposal',
     terms: [
       'garbage', 'trash', 'waste', 'rubbish', 'dustbin', 'bin', 'litter', 'stench',
-      'smell', 'sweeping', 'kachra', 'kuda', 'safai',
-      'कचरा', 'कूड़ा', 'गंदगी', 'सफाई', 'दुर्गंध', 'दुर्गंधी', 'कचराकुंडी',
+      'smell', 'sweeping', 'kachra', 'kuda', 'safai', 'gandagi', 'kacha',
+      'कचरा', 'कूड़ा', 'गंदगी', 'सफाई', 'दुर्गंध', 'दुर्गंधी', 'कचराकुंडी', 'साचला',
     ],
     suggestedAction: 'Arrange garbage collection vehicle dispatch and sanitize the affected site.',
     baseSeverity: 3,
@@ -33,8 +33,8 @@ const CATEGORY_RULES: CategoryRule[] = [
     subcategory: 'Water supply & pipeline leakage',
     terms: [
       'water', 'pipeline', 'pipe', 'tap', 'drinking', 'supply', 'leakage', 'leak',
-      'pressure', 'contaminated', 'pani', 'paani', 'nal',
-      'पानी', 'पाणी', 'पाइप', 'पाइपलाइन', 'नल', 'नळ', 'जल', 'गळती',
+      'pressure', 'contaminated', 'pani', 'paani', 'nal', 'ganda', 'galti', 'futli',
+      'पानी', 'पाणी', 'पाइप', 'पाइपलाइन', 'नल', 'नळ', 'जल', 'गळती', 'गंदा', 'दूषित',
     ],
     suggestedAction: 'Inspect distribution valve and pipeline integrity; restore clean water supply.',
     baseSeverity: 3,
@@ -142,41 +142,41 @@ function countRuleMatches(text: string, terms: string[]): number {
 function extractDuration(text: string): string | null {
   const patterns = [
     /(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(days|day|weeks|week|months|month|hours|hour)/i,
-    /(\d+|एक|दो|तीन|चार|पांच|पाँच|छह|सात|आठ|दस)\s*(दिनों|दिन|हफ्ते|सप्ताह|महीने|घंटे)/i,
-    /(\d+|एक|दोन|तीन|चार|पाच|सहा|सात|आठ|दहा)\s*(दिवसांपासून|दिवस|आठवडे|महिने|तास)/i,
+    /(\d+|एक|दो|तीन|चार|पांच|पाँच|छह|सात|आठ|दस)\s*(दिनों|दिन|हफ्ते|सप्ताह|महीने|घंटे)/iu,
+    /(\d+|एक|दोन|तीन|चार|पाच|सहा|सात|आठ|दहा)\s*(दिवसांपासून|दिवस|आठवडे|महिने|तास)/iu,
   ];
   for (const p of patterns) {
     const match = text.match(p);
     if (match) return match[0].trim();
   }
-  if (/\b(since yesterday|kal se|कालपासून)\b/i.test(text)) return 'Since yesterday';
-  if (/\b(today|aaj|आज)\b/i.test(text)) return 'Reported today';
+  if (/(?<!\p{L})(since yesterday|kal se|कालपासून)(?!\p{L})/iu.test(text)) {
+    return 'Since yesterday';
+  }
+  if (/(?<!\p{L})(today|aaj|आज)(?!\p{L})/iu.test(text)) {
+    return 'Reported today';
+  }
   return null;
 }
 
 function detectSentiment(text: string): string {
-  if (/\b(urgent|emergency|dangerous|accident|immediately|critical|तुरंत|तातडीने|खतरनाक|धोकादायक)\b/i.test(text)) {
+  if (/(?<!\p{L})(urgent|emergency|dangerous|accident|immediately|critical|तुरंत|तातडीने|खतरनाक|धोकादायक)(?!\p{L})/iu.test(text)) {
     return 'URGENT';
   }
-  if (/\b(nobody|ignored|frustrated|terrible|worst|days|weeks|कोणीही|कोई नहीं|परेशान)\b/i.test(text)) {
+  if (/(?<!\p{L})(nobody|ignored|frustrated|terrible|worst|days|weeks|कोणीही|कोई नहीं|परेशान)(?!\p{L})/iu.test(text)) {
     return 'FRUSTRATED';
-  }
-  if (/\b(please|request|kindly|कृपया)\b/i.test(text)) {
-    return 'CONCERNED';
   }
   return 'CONCERNED';
 }
 
-function buildMissingInfo(input: AnalyzeComplaintInput, duration: string | null): string[] {
+function buildMissingInfo(input: AnalyzeComplaintInput): string[] {
   const missing: string[] = [];
-  if (!input.locality && !/\b(road|street|lane|nagar|colony|society|sector|chowk|रोड|सोसायटी|कॉलोनी|नगर)\b/i.test(input.transcript)) {
-    missing.push('Exact locality or street name');
-  }
-  if (!input.landmark && !/\b(near|opposite|outside|behind|beside|जवळ|पास|बाहेर|बाहर)\b/i.test(input.transcript)) {
-    missing.push('Nearby landmark for faster field team navigation');
-  }
-  if (!duration) {
-    missing.push('Approximate duration of the issue (how long it has persisted)');
+  // Ask for clarification only when essential location context is missing everywhere
+  const hasLocationInText =
+    /(?<!\p{L})(road|street|lane|nagar|colony|society|sector|chowk|ward|रोड|रस्ता|सोसायटी|कॉलोनी|नगर)(?!\p{L})/iu.test(
+      input.transcript
+    );
+  if (!input.locality && !hasLocationInText) {
+    missing.push('Locality, street name, or nearby landmark so field teams can find the spot');
   }
   return missing;
 }
@@ -200,6 +200,49 @@ function buildStructuredDescription(
   return `Citizen reported a ${rule.subcategory.toLowerCase()} issue${locationClause}${landmarkClause} in ${langLabel}.${durationClause} Original ${langLabel} statement preserved below for verification: "${input.transcript.trim()}"`;
 }
 
+function cleanNoisyTranscript(raw: string): string {
+  return raw
+    .replace(/\b(uh+|um+|ah+|er+|hmm+|noise|inaudible)\b/gi, ' ')
+    .replace(/[~^*_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractExplicitLocationFromText(
+  transcript: string,
+  input: AnalyzeComplaintInput
+): { city: string | null; locality: string | null; landmark: string | null } {
+  const knownCities = ['Pune', 'Mumbai', 'Bengaluru', 'Delhi', 'Nagpur', 'Nashik', 'Hyderabad'];
+  let detectedCity: string | null = input.city?.trim() || null;
+  if (!detectedCity) {
+    for (const c of knownCities) {
+      if (new RegExp(`(?<!\\p{L})${c}(?!\\p{L})`, 'iu').test(transcript)) {
+        detectedCity = c;
+        break;
+      }
+    }
+  }
+
+  let detectedLocality: string | null = input.locality?.trim() || null;
+  if (!detectedLocality) {
+    const locMatch = transcript.match(
+      /(?:in|at|near|outside)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/
+    );
+    if (locMatch?.[1]) {
+      const candidate = locMatch[1].trim();
+      if (!knownCities.some((c) => c.toLowerCase() === candidate.toLowerCase())) {
+        detectedLocality = candidate;
+      }
+    }
+  }
+
+  return {
+    city: detectedCity,
+    locality: detectedLocality,
+    landmark: input.landmark?.trim() || null,
+  };
+}
+
 export class LocalDemoAIProvider implements AIProvider {
   readonly name = 'LocalDemoAIProvider';
 
@@ -208,7 +251,10 @@ export class LocalDemoAIProvider implements AIProvider {
   }
 
   async analyzeComplaint(input: AnalyzeComplaintInput): Promise<StructuredComplaintAnalysis> {
-    const text = `${input.transcript} ${input.locality ?? ''} ${input.landmark ?? ''}`.trim();
+    const cleanedTranscript = cleanNoisyTranscript(input.transcript);
+    const effectiveTranscript = cleanedTranscript.length >= 4 ? cleanedTranscript : input.transcript.trim();
+    const extractedLocation = extractExplicitLocationFromText(effectiveTranscript, input);
+    const text = `${effectiveTranscript} ${extractedLocation.locality ?? ''} ${extractedLocation.landmark ?? ''}`.trim();
 
     let bestRule: CategoryRule | null = null;
     let bestHits = 0;
@@ -230,9 +276,13 @@ export class LocalDemoAIProvider implements AIProvider {
       titlePrefix: 'Civic grievance reported',
     };
 
-    const issueDuration = extractDuration(input.transcript);
-    const sentiment = detectSentiment(input.transcript);
-    const missingInformation = buildMissingInfo(input, issueDuration);
+    const issueDuration = extractDuration(effectiveTranscript);
+    const sentiment = detectSentiment(effectiveTranscript);
+    const missingInformation = buildMissingInfo({
+      ...input,
+      transcript: effectiveTranscript,
+      locality: extractedLocation.locality ?? input.locality,
+    });
 
     const priorityEval = evaluatePriorityIntelligence({
       text,
@@ -242,18 +292,36 @@ export class LocalDemoAIProvider implements AIProvider {
       baseSeverity: matchedRule.baseSeverity,
     });
 
-    const locationTag = input.locality || input.city ? ` near ${input.locality || input.city}` : '';
+    const locationTag =
+      extractedLocation.locality || extractedLocation.city
+        ? ` near ${extractedLocation.locality || extractedLocation.city}`
+        : '';
     const durationTag = issueDuration ? ` (${issueDuration})` : '';
     const title = `${matchedRule.titlePrefix}${locationTag}${durationTag}`.slice(0, 140);
 
     const department = CATEGORY_TO_DEPARTMENT_NAME[matchedRule.category];
     const confidence = bestHits > 0 ? Math.min(0.94, 0.78 + bestHits * 0.06) : 0.65;
+    const description = buildStructuredDescription(
+      { ...input, transcript: effectiveTranscript },
+      matchedRule,
+      issueDuration
+    );
 
     return {
       title,
       category: matchedRule.category,
       subcategory: matchedRule.subcategory,
-      description: buildStructuredDescription(input, matchedRule, issueDuration),
+      description,
+      location: extractedLocation,
+      urgency: priorityEval.priority,
+      supporting_details: {
+        issue_duration: issueDuration,
+        affected_people_count: input.affectedPeopleCount ?? null,
+        suggested_department: department,
+        suggested_action: matchedRule.suggestedAction,
+        priority_reason: priorityEval.reason,
+      },
+      missing_information: missingInformation,
       department,
       priority: priorityEval.priority,
       priorityReason: priorityEval.reason,

@@ -30,6 +30,7 @@ export interface SpeechStartOptions {
   onInterimResult?: (text: string) => void;
   onFinalResult?: (text: string) => void;
   onError?: (message: string) => void;
+  onInterrupted?: (message: string) => void;
 }
 
 export interface SpeechProvider {

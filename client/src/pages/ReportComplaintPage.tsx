@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Link2,
   Loader2,
-  Sparkles,
 } from 'lucide-react';
 import { EvidenceUploader } from '../components/EvidenceUploader';
 import { LocationPicker, type LocationValue } from '../components/LocationPicker';
@@ -28,14 +27,26 @@ import { CATEGORY_LABELS, formatDateTime } from '../utils/format';
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as ComplaintCategory[];
 const PRIORITIES: ComplaintPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
+const CATEGORY_TO_DEPARTMENT: Record<ComplaintCategory, string> = {
+  SANITATION: 'Municipal Sanitation Department',
+  WATER: 'Water Supply & Pipeline Board',
+  ROADS: 'Roads & Public Works Department',
+  ELECTRICITY: 'Urban Electricity Distribution',
+  DRAINAGE: 'Stormwater & Drainage Engineering',
+  STREET_LIGHTING: 'Street Lighting Cell',
+  TRAFFIC: 'Traffic & Public Safety Coordination',
+  PUBLIC_SAFETY: 'Traffic & Public Safety Coordination',
+  ENVIRONMENT: 'Environment & Parks Authority',
+  OTHER: 'Municipal Citizen Facilitation Cell',
+};
+
 export function ReportComplaintPage() {
   const queryClient = useQueryClient();
+  const confirmSectionRef = useRef<HTMLFormElement | null>(null);
 
-  // Step 1: Language
   const [language, setLanguage] = useState<SupportedLanguage>('en');
-  // Step 2: Voice / Text
   const [transcript, setTranscript] = useState('');
-  // Step 3: Location
+  const [isMicRecording, setIsMicRecording] = useState(false);
   const [location, setLocation] = useState<LocationValue>({
     city: 'Pune',
     locality: '',
@@ -45,10 +56,8 @@ export function ReportComplaintPage() {
     longitude: null,
     confirmed: false,
   });
-  // Step 4: Evidence
   const [files, setFiles] = useState<File[]>([]);
 
-  // Step 5 & 6: AI Analysis & Editable Review
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<StructuredComplaintAnalysis | null>(null);
   const [duplicateMatches, setDuplicateMatches] = useState<DuplicateMatch[]>([]);
@@ -56,33 +65,48 @@ export function ReportComplaintPage() {
   const [linkedParentId, setLinkedParentId] = useState<string | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
-  // Editable Draft Fields
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDescription, setDraftDescription] = useState('');
   const [draftCategory, setDraftCategory] = useState<ComplaintCategory>('SANITATION');
   const [draftDepartment, setDraftDepartment] = useState('');
   const [draftPriority, setDraftPriority] = useState<ComplaintPriority>('MEDIUM');
 
-  // Step 7: Submission Confirmation
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedComplaint, setSubmittedComplaint] = useState<Complaint | null>(null);
 
-  const handleAnalyze = async () => {
+  const handleReviewComplaint = async () => {
     setAnalyzeError(null);
-    if (transcript.trim().length < 8) {
-      setAnalyzeError('Please speak or type at least a short description (8+ characters).');
+    if (isMicRecording) {
+      setAnalyzeError('Please tap the red stop button to finish recording first.');
+      return;
+    }
+    const cleanTranscript = transcript.trim();
+    if (cleanTranscript.length < 8) {
+      setAnalyzeError(
+        'Please speak or type a brief description of the problem (at least a few words) before continuing.'
+      );
+      return;
+    }
+    if (
+      location.city.trim().length < 2 ||
+      location.locality.trim().length < 2 ||
+      location.address.trim().length < 3
+    ) {
+      setAnalyzeError(
+        'Please enter the city, neighbourhood/locality, and street or society name so teams know where to look.'
+      );
       return;
     }
 
     setAnalyzing(true);
     try {
       const res = await complaintsApi.analyze({
-        transcript,
+        transcript: cleanTranscript,
         language,
-        city: location.city || undefined,
-        locality: location.locality || undefined,
-        landmark: location.landmark || undefined,
+        city: location.city.trim(),
+        locality: location.locality.trim(),
+        landmark: location.landmark.trim() || undefined,
       });
 
       const a = res.analysis;
@@ -93,40 +117,52 @@ export function ReportComplaintPage() {
       setDraftDepartment(a.department);
       setDraftPriority(a.priority);
 
-      if (location.city.trim() && location.locality.trim()) {
+      try {
         const dupRes = await complaintsApi.checkDuplicates({
           category: a.category,
-          city: location.city,
-          locality: location.locality,
+          city: location.city.trim(),
+          locality: location.locality.trim(),
           description: `${a.title} ${a.description}`,
           latitude: location.latitude,
           longitude: location.longitude,
         });
         setDuplicateWarning(dupRes.warning);
         setDuplicateMatches(dupRes.matches);
-      } else {
+      } catch {
         setDuplicateWarning(null);
         setDuplicateMatches([]);
       }
+
+      window.setTimeout(() => {
+        confirmSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
     } catch (err) {
       setAnalyzeError(
-        err instanceof Error ? err.message : 'Unable to analyze complaint'
+        err instanceof Error
+          ? err.message
+          : 'We could not prepare your complaint summary right now. Please try again.'
       );
     } finally {
       setAnalyzing(false);
     }
   };
 
+  const handleCategoryChange = (nextCategory: ComplaintCategory) => {
+    setDraftCategory(nextCategory);
+    setDraftDepartment(CATEGORY_TO_DEPARTMENT[nextCategory]);
+  };
+
   const handleSubmitComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitError(null);
 
     if (!analysis) {
-      setSubmitError('Please click Analyze first to structure your complaint.');
+      setSubmitError('Please review your complaint summary first.');
       return;
     }
-    if (location.city.trim().length < 2 || location.locality.trim().length < 2 || location.address.trim().length < 3) {
-      setSubmitError('Please complete City, Locality, and Street Address in Step 3.');
+    if (draftTitle.trim().length < 5 || draftDescription.trim().length < 10) {
+      setSubmitError('Please make sure the title and problem description are filled in.');
       return;
     }
 
@@ -134,13 +170,13 @@ export function ReportComplaintPage() {
     try {
       const res = await complaintsApi.create(
         {
-          title: draftTitle,
-          description: draftDescription,
-          originalTranscript: transcript,
+          title: draftTitle.trim(),
+          description: draftDescription.trim(),
+          originalTranscript: transcript.trim(),
           language,
           category: draftCategory,
           subcategory: analysis.subcategory,
-          suggestedDepartment: draftDepartment,
+          suggestedDepartment: draftDepartment.trim() || CATEGORY_TO_DEPARTMENT[draftCategory],
           priority: draftPriority,
           priorityReason: analysis.priorityReason,
           severity: analysis.severity,
@@ -150,10 +186,10 @@ export function ReportComplaintPage() {
           missingInformation: analysis.missingInformation,
           aiConfidence: analysis.confidence,
           aiSource: analysis.analysisSource,
-          address: location.address,
-          city: location.city,
-          locality: location.locality,
-          landmark: location.landmark || null,
+          address: location.address.trim(),
+          city: location.city.trim(),
+          locality: location.locality.trim(),
+          landmark: location.landmark.trim() || null,
           latitude: location.latitude,
           longitude: location.longitude,
           linkedParentId,
@@ -164,7 +200,7 @@ export function ReportComplaintPage() {
       await queryClient.invalidateQueries({ queryKey: ['citizen-complaints'] });
     } catch (err) {
       setSubmitError(
-        err instanceof Error ? err.message : 'Unable to submit complaint'
+        err instanceof Error ? err.message : 'Unable to save your complaint. Please try again.'
       );
     } finally {
       setSubmitting(false);
@@ -180,22 +216,23 @@ export function ReportComplaintPage() {
           </div>
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-              Submitted to AWAAZ Demo System
+              Your report has been saved.
             </p>
             <h1 className="text-xl font-extrabold text-[#101B35]">
-              Complaint Registered: {submittedComplaint.complaintCode}
+              Reference ID: {submittedComplaint.complaintCode}
             </h1>
           </div>
         </div>
 
-        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
-          Submitted to AWAAZ Demo System — Not an official government submission.
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950">
+          Saved to the <strong>AWAAZ Prototype Demo System</strong>. This is not an official
+          government submission.
         </div>
 
-        <dl className="mt-6 grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm">
+        <dl className="mt-6 grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs text-slate-500">Complaint ID</dt>
-            <dd className="font-mono font-bold text-[#315EFB]">
+            <dt className="text-xs text-slate-500">Reference ID</dt>
+            <dd className="font-mono text-base font-bold text-[#315EFB]">
               {submittedComplaint.complaintCode}
             </dd>
           </div>
@@ -212,7 +249,7 @@ export function ReportComplaintPage() {
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-slate-500">Priority</dt>
+            <dt className="text-xs text-slate-500">Urgency</dt>
             <dd className="mt-0.5">
               <PriorityBadge priority={submittedComplaint.priority} />
             </dd>
@@ -232,9 +269,9 @@ export function ReportComplaintPage() {
         <div className="mt-6 flex flex-wrap gap-3">
           <Link
             to={`/complaints/${submittedComplaint.complaintCode}`}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#315EFB] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#254EE0]"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#315EFB] px-5 py-3 text-sm font-semibold text-white hover:bg-[#254EE0]"
           >
-            Track Complaint Timeline
+            Track This Complaint
             <ArrowRight className="h-4 w-4" />
           </Link>
           <button
@@ -246,9 +283,9 @@ export function ReportComplaintPage() {
               setFiles([]);
               setLinkedParentId(null);
             }}
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-[#101B35] hover:bg-slate-50"
+            className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-[#101B35] hover:bg-slate-50"
           >
-            Report Another Issue
+            Report Another Problem
           </button>
         </div>
       </div>
@@ -256,154 +293,118 @@ export function ReportComplaintPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6 pb-8">
       <div>
-        <h1 className="text-2xl font-extrabold text-[#101B35]">
-          Report a Civic Problem
+        <h1 className="text-2xl font-extrabold tracking-tight text-[#101B35] sm:text-3xl">
+          Tell us what’s happening
         </h1>
-        <p className="text-sm text-slate-600">
-          Speak or type in your language. Review and edit the AI-drafted complaint before
-          submitting to the AWAAZ demo system.
+        <p className="mt-1.5 text-base text-slate-600">
+          Speak or type in English, Hindi, or Marathi. Everything stays on this page so you can
+          review and send smoothly.
         </p>
       </div>
 
-      {/* STEP 1: Select Language */}
+      {/* Single Conversational Reporting Flow */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-bold text-[#101B35]">
-            Step 1 · Select Reporting Language
+            1. Language & Problem Description
           </h2>
-          <span className="text-xs text-slate-500">
-            Architecture prepared for additional Indian languages
-          </span>
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {SUPPORTED_SPEECH_LANGUAGES.map((lang) => {
-            const selected = language === lang.code;
-            return (
-              <button
-                key={lang.code}
-                type="button"
-                onClick={() => setLanguage(lang.code)}
-                className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition ${
-                  selected
-                    ? 'border-[#315EFB] bg-blue-50/70 ring-2 ring-[#315EFB]/20'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <div>
-                  <div className="text-sm font-bold text-[#101B35]">{lang.nativeLabel}</div>
-                  <div className="text-xs text-slate-500">{lang.label}</div>
-                </div>
-                <span
-                  className={`h-3 w-3 rounded-full border ${
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+            {SUPPORTED_SPEECH_LANGUAGES.map((lang) => {
+              const selected = language === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  onClick={() => setLanguage(lang.code)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     selected
-                      ? 'border-[#315EFB] bg-[#315EFB]'
-                      : 'border-slate-300 bg-white'
+                      ? 'bg-[#315EFB] text-white shadow-xs'
+                      : 'text-slate-700 hover:text-[#101B35]'
                   }`}
-                />
-              </button>
-            );
-          })}
+                >
+                  {lang.nativeLabel}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </section>
 
-      {/* STEP 2: Describe Problem */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <h2 className="mb-4 text-base font-bold text-[#101B35]">
-          Step 2 · Describe the Problem (Voice or Text)
-        </h2>
         <VoiceRecorder
           language={language}
           transcript={transcript}
           onTranscriptChange={setTranscript}
+          onRecordingChange={setIsMicRecording}
         />
       </section>
 
-      {/* STEP 3: Location */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <h2 className="mb-4 text-base font-bold text-[#101B35]">
-          Step 3 · Location Details
+        <h2 className="mb-3 text-base font-bold text-[#101B35]">
+          2. Where is this happening?
         </h2>
         <LocationPicker value={location} onChange={setLocation} />
       </section>
 
-      {/* STEP 4: Evidence */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <h2 className="mb-4 text-base font-bold text-[#101B35]">
-          Step 4 · Add Photo Evidence (Optional)
+        <h2 className="mb-3 text-base font-bold text-[#101B35]">
+          3. Add a photo (optional)
         </h2>
         <EvidenceUploader files={files} onChange={setFiles} />
       </section>
 
-      {/* STEP 5: Analyze */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-[#101B35]">
-              Step 5 · Analyze & Structure Complaint
-            </h2>
-            <p className="text-xs text-slate-500">
-              Turns your transcript into a formal draft without inventing missing details.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleAnalyze}
-            disabled={analyzing}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#101B35] px-5 py-3 text-sm font-bold text-white shadow-xs hover:bg-[#1a294d] disabled:opacity-60"
-          >
-            {analyzing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            {analyzing ? 'Analyzing...' : 'ANALYZE COMPLAINT'}
-          </button>
+      {analyzeError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+        >
+          {analyzeError}
         </div>
+      )}
 
-        {analyzeError && (
-          <div
-            role="alert"
-            className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
-          >
-            {analyzeError}
-          </div>
-        )}
-      </section>
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={handleReviewComplaint}
+          disabled={analyzing || isMicRecording}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#315EFB] px-6 py-3.5 text-base font-bold text-white shadow-sm hover:bg-[#254EE0] disabled:opacity-60 sm:w-auto"
+        >
+          {analyzing && <Loader2 className="h-5 w-5 animate-spin" />}
+          {analyzing
+            ? 'Understanding your complaint...'
+            : analysis
+              ? 'Refresh Summary'
+              : 'Prepare Summary'}
+        </button>
+      </div>
 
-      {/* STEP 6 & 7: Review, Edit, Duplicate Check, Submit */}
+      {/* Inline Confirmation Card (no extra screen switch) */}
       {analysis && (
         <form
+          ref={confirmSectionRef}
           onSubmit={handleSubmitComplaint}
-          className="space-y-5 rounded-2xl border-2 border-[#315EFB]/30 bg-white p-5 shadow-sm sm:p-6"
+          className="space-y-5 rounded-2xl border-2 border-[#315EFB]/30 bg-white p-5 shadow-sm sm:p-7"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
-            <div>
-              <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-[#315EFB]">
-                DRAFTED BY AWAAZ ({analysis.analysisSource === 'LOCAL_DEMO_ENGINE' ? 'Demo Engine' : 'Configured LLM'})
-              </span>
-              <h2 className="mt-1 text-lg font-extrabold text-[#101B35]">
-                Step 6 · Review & Edit Before Submission
-              </h2>
-            </div>
-            <span className="text-xs text-slate-500">
-              AI Confidence: {Math.round(analysis.confidence * 100)}%
-            </span>
+          <div className="border-b border-slate-100 pb-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#315EFB]">
+              Summary Ready
+            </p>
+            <h2 className="mt-1 text-xl font-extrabold text-[#101B35]">
+              Please check the details.
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-600">
+              Edit anything below if needed, then tap Send Complaint.
+            </p>
           </div>
 
-          <p className="text-xs text-slate-600">{analysis.disclaimer}</p>
-
-          {/* Smart Duplicate Detection Warning */}
           {duplicateWarning && duplicateMatches.length > 0 && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
                 <div className="flex-1">
                   <p className="text-sm font-bold text-amber-900">{duplicateWarning}</p>
                   <p className="mt-0.5 text-xs text-amber-800">
-                    AWAAZ never silently merges complaints. You can optionally link your report to
-                    an existing nearby issue below:
+                    If this is the same issue reported nearby, you can optionally link yours to it:
                   </p>
                   <div className="mt-3 space-y-2">
                     {duplicateMatches.map((m) => (
@@ -442,11 +443,10 @@ export function ReportComplaintPage() {
             </div>
           )}
 
-          {/* Missing Information Warning */}
           {analysis.missingInformation.length > 0 && (
-            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-[#101B35]">
-              <p className="font-bold">Optional Details That Could Speed Up Action:</p>
-              <ul className="mt-1 list-disc pl-5 text-slate-700">
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-sm text-[#101B35]">
+              <p className="font-bold">Helpful detail missing:</p>
+              <ul className="mt-1 list-disc pl-5 text-xs text-slate-700">
                 {analysis.missingInformation.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
@@ -454,33 +454,23 @@ export function ReportComplaintPage() {
             </div>
           )}
 
-          {/* Priority Intelligence Explanation */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs">
-            <div className="flex items-center gap-2 font-bold text-[#101B35]">
-              <span>Priority Intelligence Assessment:</span>
-              <PriorityBadge priority={draftPriority} />
-            </div>
-            <p className="mt-1 text-slate-600">{analysis.priorityReason}</p>
-          </div>
-
-          {/* Editable Draft Form */}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label htmlFor="draft-title" className="mb-1 block text-xs font-semibold">
-                Complaint Title
+              <label htmlFor="draft-title" className="mb-1.5 block text-sm font-semibold">
+                Problem Summary
               </label>
               <input
                 id="draft-title"
                 required
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium focus:border-[#315EFB] focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base font-medium focus:border-[#315EFB] focus:outline-none focus:ring-2 focus:ring-[#315EFB]/20"
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label htmlFor="draft-desc" className="mb-1 block text-xs font-semibold">
-                Structured Formal Description (English / Editable)
+              <label htmlFor="draft-desc" className="mb-1.5 block text-sm font-semibold">
+                Description
               </label>
               <textarea
                 id="draft-desc"
@@ -488,26 +478,19 @@ export function ReportComplaintPage() {
                 rows={4}
                 value={draftDescription}
                 onChange={(e) => setDraftDescription(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-[#315EFB] focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base focus:border-[#315EFB] focus:outline-none focus:ring-2 focus:ring-[#315EFB]/20"
               />
-              {language !== 'en' && (
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Original {language.toUpperCase()} transcript preserved verbatim alongside this
-                  draft. Note: Automated translations/summaries are assistive and should be verified
-                  above.
-                </p>
-              )}
             </div>
 
             <div>
-              <label htmlFor="draft-cat" className="mb-1 block text-xs font-semibold">
+              <label htmlFor="draft-cat" className="mb-1.5 block text-sm font-semibold">
                 Category
               </label>
               <select
                 id="draft-cat"
                 value={draftCategory}
-                onChange={(e) => setDraftCategory(e.target.value as ComplaintCategory)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#315EFB] focus:outline-none"
+                onChange={(e) => handleCategoryChange(e.target.value as ComplaintCategory)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-[#315EFB] focus:outline-none focus:ring-2 focus:ring-[#315EFB]/20"
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -518,14 +501,14 @@ export function ReportComplaintPage() {
             </div>
 
             <div>
-              <label htmlFor="draft-priority" className="mb-1 block text-xs font-semibold">
-                Priority Level
+              <label htmlFor="draft-priority" className="mb-1.5 block text-sm font-semibold">
+                Urgency
               </label>
               <select
                 id="draft-priority"
                 value={draftPriority}
                 onChange={(e) => setDraftPriority(e.target.value as ComplaintPriority)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#315EFB] focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-[#315EFB] focus:outline-none focus:ring-2 focus:ring-[#315EFB]/20"
               >
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p}>
@@ -535,24 +518,27 @@ export function ReportComplaintPage() {
               </select>
             </div>
 
-            <div className="sm:col-span-2">
-              <label htmlFor="draft-dept" className="mb-1 block text-xs font-semibold">
-                Suggested Department
-              </label>
-              <input
-                id="draft-dept"
-                required
-                value={draftDepartment}
-                onChange={(e) => setDraftDepartment(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-[#315EFB] focus:outline-none"
-              />
+            <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Location:</strong> {location.address}, {location.locality}, {location.city}
+                  {location.landmark ? ` (near ${location.landmark})` : ''}
+                </span>
+                <PriorityBadge priority={draftPriority} />
+              </div>
+              <p className="mt-1.5">
+                <strong>Department:</strong> {draftDepartment}
+              </p>
+              <p className="mt-1">
+                <strong>Why this urgency:</strong> {analysis.priorityReason}
+              </p>
             </div>
           </div>
 
           {submitError && (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
             >
               {submitError}
             </div>
@@ -560,19 +546,19 @@ export function ReportComplaintPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
             <span className="text-xs text-slate-500">
-              Submits to AWAAZ Demo System for tracking demonstration.
+              Prototype system — not an official government portal.
             </span>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#315EFB] px-6 py-3 text-sm font-bold text-white shadow-sm hover:bg-[#254EE0] disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#315EFB] px-6 py-3.5 text-base font-bold text-white shadow-sm hover:bg-[#254EE0] disabled:opacity-60 sm:w-auto"
             >
               {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
-                <CheckCircle2 className="h-4 w-4" />
+                <CheckCircle2 className="h-5 w-5" />
               )}
-              {submitting ? 'Submitting...' : 'SUBMIT TO AWAAZ DEMO'}
+              {submitting ? 'Saving your report...' : 'Send Complaint'}
             </button>
           </div>
         </form>

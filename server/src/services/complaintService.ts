@@ -50,6 +50,25 @@ export async function createComplaint(
   },
   uploadedFiles: Express.Multer.File[] = []
 ) {
+  // Prevent accidental duplicate double-submissions from the same user within 2 minutes
+  const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+  const recentDuplicate = await prisma.complaint.findFirst({
+    where: {
+      citizenId,
+      category: input.category,
+      locality: input.locality,
+      title: input.title,
+      createdAt: { gte: twoMinutesAgo },
+    },
+    select: { complaintCode: true },
+  });
+  if (recentDuplicate) {
+    throw new AppError(
+      409,
+      `A matching complaint (${recentDuplicate.complaintCode}) was just submitted. Please track that reference ID instead of submitting twice.`
+    );
+  }
+
   const complaintCode = await generateUniqueComplaintCode();
 
   if (input.linkedParentId) {
@@ -245,6 +264,21 @@ export async function getComplaintDetail(
     !complaint.isDemoData
   ) {
     throw new AppError(403, 'You do not have permission to view this complaint');
+  }
+
+  // Mask reporter email when viewing another citizen's seeded demo record
+  if (
+    requesterRole === 'CITIZEN' &&
+    complaint.citizenId !== requesterId &&
+    complaint.citizen
+  ) {
+    return {
+      ...complaint,
+      citizen: {
+        ...complaint.citizen,
+        email: 'demo-citizen@awaaz.demo',
+      },
+    };
   }
 
   return complaint;

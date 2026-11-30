@@ -16,12 +16,15 @@ import {
 } from '../validators/adminValidators.js';
 
 export async function adminDashboardHandler(
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction
 ) {
   try {
-    const data = await getAdminDashboardData();
+    const data = await getAdminDashboardData({
+      role: req.user!.role,
+      departmentId: req.user!.departmentId,
+    });
     res.json(data);
   } catch (err) {
     next(err);
@@ -35,7 +38,10 @@ export async function adminComplaintsHandler(
 ) {
   try {
     const filters = adminFilterSchema.parse(req.query);
-    const result = await listAdminComplaints(filters);
+    const result = await listAdminComplaints(filters, {
+      role: req.user!.role,
+      departmentId: req.user!.departmentId,
+    });
     res.json(result);
   } catch (err) {
     next(err);
@@ -51,7 +57,12 @@ export async function adminUpdateStatusHandler(
     const input = updateStatusSchema.parse(req.body);
     const updated = await updateComplaintStatus(
       String(req.params.id),
-      { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+      {
+        id: req.user!.id,
+        name: req.user!.name,
+        role: req.user!.role,
+        departmentId: req.user!.departmentId,
+      },
       input
     );
     res.json({ complaint: updated });

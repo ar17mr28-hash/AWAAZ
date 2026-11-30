@@ -80,17 +80,17 @@ export function AdminDashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Issue Clustering Panel */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Flame className="h-4 w-4 text-amber-600" />
-              <h2 className="text-base font-bold text-[#101B35]">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Flame className="h-4 w-4 shrink-0 text-amber-600" />
+              <h2 className="truncate text-base font-bold text-[#101B35]">
                 Recurring Issue Clusters
               </h2>
             </div>
             <Link
               to="/admin/analytics"
-              className="text-xs font-semibold text-[#315EFB] hover:underline"
+              className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#315EFB] hover:underline"
             >
               Full Analytics
             </Link>
@@ -122,12 +122,12 @@ export function AdminDashboardPage() {
         </div>
 
         {/* Recent Grievances */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-[#101B35]">Latest Incoming Grievances</h2>
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="truncate text-base font-bold text-[#101B35]">Latest Incoming Grievances</h2>
             <Link
               to="/admin/complaints"
-              className="text-xs font-semibold text-[#315EFB] hover:underline"
+              className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#315EFB] hover:underline"
             >
               View Queue
             </Link>
@@ -137,10 +137,10 @@ export function AdminDashboardPage() {
               <Link
                 key={c.id}
                 to={`/admin/complaints/${c.complaintCode}`}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 p-3 transition hover:border-[#315EFB]/50 hover:bg-slate-50"
+                className="flex flex-col gap-2.5 rounded-xl border border-slate-200/80 p-3 transition hover:border-[#315EFB]/50 hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-mono text-xs font-bold text-[#315EFB]">
                       {c.complaintCode}
                     </span>
@@ -154,7 +154,7 @@ export function AdminDashboardPage() {
                     {CATEGORY_LABELS[c.category]} · {formatShortDate(c.createdAt)}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <PriorityBadge priority={c.priority} />
                   <StatusBadge status={c.status} />
                 </div>

@@ -148,6 +148,21 @@ export function PublicLayout() {
               >
                 About & Architecture
               </Link>
+              <div className="pt-1">
+                <label htmlFor="mobile-lang-select" className="mb-1 block text-xs text-slate-500">
+                  Language
+                </label>
+                <select
+                  id="mobile-lang-select"
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-[#101B35]"
+                >
+                  <option value="en">English</option>
+                  <option value="hi">हिन्दी</option>
+                  <option value="mr">मराठी</option>
+                </select>
+              </div>
               <div className="flex items-center gap-2 pt-2">
                 {user ? (
                   <Link
