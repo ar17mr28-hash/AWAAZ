@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
@@ -17,7 +18,9 @@ const MIME_TO_EXT: Record<string, string> = {
   'image/webp': '.webp',
 };
 
-const resolvedUploadDir = path.resolve(process.cwd(), env.UPLOAD_DIR);
+const resolvedUploadDir = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'awaaz-uploads')
+  : path.resolve(process.cwd(), env.UPLOAD_DIR);
 fs.mkdirSync(resolvedUploadDir, { recursive: true });
 
 const storage = multer.diskStorage({

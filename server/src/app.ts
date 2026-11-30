@@ -16,6 +16,20 @@ import speechRoutes from './routes/speechRoutes.js';
 export function createApp() {
   const app = express();
 
+  app.set('trust proxy', 1);
+
+  const allowedOrigins = new Set(
+    env.CLIENT_URL.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  if (process.env.VERCEL_URL) {
+    allowedOrigins.add(`https://${process.env.VERCEL_URL}`);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    allowedOrigins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -23,7 +37,13 @@ export function createApp() {
   );
   app.use(
     cors({
-      origin: env.CLIENT_URL.split(',').map((s) => s.trim()),
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.has(origin) || origin.endsWith('.vercel.app')) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
     })
   );
@@ -36,15 +56,31 @@ export function createApp() {
   app.use('/uploads', express.static(getUploadDir()));
 
   app.get('/api/health', async (_req, res) => {
-    const complaintCount = await prisma.complaint.count();
-    res.json({
-      status: 'ok',
-      service: 'AWAAZ API',
-      ai: getAIProviderStatus(),
-      demoRecordsCount: complaintCount,
-      disclaimer:
-        'AWAAZ Demonstration System — Not connected to any official government portal.',
-    });
+    try {
+      const complaintCount = await prisma.complaint.count();
+      res.json({
+        status: 'ok',
+        dbConnected: true,
+        service: 'AWAAZ API',
+        ai: getAIProviderStatus(),
+        demoRecordsCount: complaintCount,
+        disclaimer:
+          'AWAAZ Demonstration System — Not connected to any official government portal.',
+      });
+    } catch (error) {
+      console.error('Healthcheck database check failed:', error);
+      res.json({
+        status: 'degraded',
+        dbConnected: false,
+        service: 'AWAAZ API',
+        ai: getAIProviderStatus(),
+        demoRecordsCount: 0,
+        databaseError:
+          error instanceof Error ? error.message : 'Database connection unavailable',
+        disclaimer:
+          'AWAAZ Demonstration System — Not connected to any official government portal.',
+      });
+    }
   });
 
   app.use('/api/auth', authRoutes);
